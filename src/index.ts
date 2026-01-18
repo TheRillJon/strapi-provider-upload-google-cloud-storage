@@ -2,7 +2,13 @@ import type { GetSignedUrlConfig } from '@google-cloud/storage';
 import { Storage } from '@google-cloud/storage';
 import { pipeline } from 'node:stream/promises';
 import type { DefaultOptions, File } from './types';
-import { getConfigDefaultValues, getExpires, prepareUploadFile } from './utils';
+import {
+  extractFileKeyFromUrl,
+  getConfigDefaultValues,
+  getExpires,
+  isUrlFromBucket,
+  prepareUploadFile,
+} from './utils';
 
 export default {
   init(providedConfig: DefaultOptions) {
@@ -91,6 +97,18 @@ export default {
         return !config.publicFiles;
       },
       async getSignedUrl(file: File) {
+        // Validate that the URL belongs to our bucket
+        if (!isUrlFromBucket(file.url, config.bucketName, config.baseUrl)) {
+          return { url: file.url };
+        }
+
+        // Extract file key from URL (strips query params from already-signed URLs)
+        const fileName = extractFileKeyFromUrl(file.url, config.bucketName, config.baseUrl);
+
+        if (!fileName) {
+          return { url: file.url };
+        }
+
         try {
           // First, try to generate signed URL - this works with ADC in GCP environments
           const options: GetSignedUrlConfig = {
@@ -98,7 +116,6 @@ export default {
             action: 'read',
             expires: getExpires(config.expires),
           };
-          const fileName = file.url.replace(`${baseUrl}/`, '');
           const [url] = await GCS.bucket(config.bucketName).file(fileName).getSignedUrl(options);
           return { url };
         } catch (error) {

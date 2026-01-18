@@ -1,6 +1,12 @@
 import type { Bucket } from '@google-cloud/storage';
 import type { DefaultOptions, File } from '../types';
-import { checkBucket, getConfigDefaultValues, getExpires } from '../utils';
+import {
+  checkBucket,
+  extractFileKeyFromUrl,
+  getConfigDefaultValues,
+  getExpires,
+  isUrlFromBucket,
+} from '../utils';
 
 const defaultOptions: DefaultOptions = {
   bucketName: 'GC_BUCKET_NAME',
@@ -353,6 +359,98 @@ describe('Utils', () => {
 
       const promises = testData.map((data) => runTest(data));
       await Promise.all(promises);
+    });
+  });
+
+  describe('isUrlFromBucket', () => {
+    const bucketName = 'my-bucket';
+    const baseUrl = 'https://storage.googleapis.com/{bucket-name}';
+
+    test('returns true for matching base URL with placeholder', () => {
+      const url = 'https://storage.googleapis.com/my-bucket/path/to/file.jpg';
+      expect(isUrlFromBucket(url, bucketName, baseUrl)).toBe(true);
+    });
+
+    test('returns true for storage.cloud.google.com URL', () => {
+      const url = 'https://storage.cloud.google.com/my-bucket/path/to/file.jpg';
+      expect(isUrlFromBucket(url, bucketName, baseUrl)).toBe(true);
+    });
+
+    test('returns true for subdomain-style URL', () => {
+      const url = 'https://my-bucket.storage.googleapis.com/path/to/file.jpg';
+      expect(isUrlFromBucket(url, bucketName, baseUrl)).toBe(true);
+    });
+
+    test('returns false for different bucket', () => {
+      const url = 'https://storage.googleapis.com/other-bucket/path/to/file.jpg';
+      expect(isUrlFromBucket(url, bucketName, baseUrl)).toBe(false);
+    });
+
+    test('returns false for external URLs', () => {
+      const url = 'https://example.com/image.jpg';
+      expect(isUrlFromBucket(url, bucketName, baseUrl)).toBe(false);
+    });
+
+    test('returns false for empty URL', () => {
+      expect(isUrlFromBucket('', bucketName, baseUrl)).toBe(false);
+    });
+
+    test('handles custom baseUrl without placeholder', () => {
+      const customBaseUrl = 'https://cdn.example.com/my-bucket';
+      const url = 'https://cdn.example.com/my-bucket/file.jpg';
+      expect(isUrlFromBucket(url, bucketName, customBaseUrl)).toBe(true);
+    });
+  });
+
+  describe('extractFileKeyFromUrl', () => {
+    const bucketName = 'my-bucket';
+    const baseUrl = 'https://storage.googleapis.com/{bucket-name}';
+
+    test('extracts file key from standard GCS URL', () => {
+      const url = 'https://storage.googleapis.com/my-bucket/path/to/file.jpg';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe('path/to/file.jpg');
+    });
+
+    test('extracts file key from storage.cloud.google.com URL', () => {
+      const url = 'https://storage.cloud.google.com/my-bucket/path/to/file.jpg';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe('path/to/file.jpg');
+    });
+
+    test('extracts file key from subdomain-style URL', () => {
+      const url = 'https://my-bucket.storage.googleapis.com/path/to/file.jpg';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe('path/to/file.jpg');
+    });
+
+    test('returns null for non-matching URL', () => {
+      const url = 'https://example.com/image.jpg';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe(null);
+    });
+
+    test('returns null for empty URL', () => {
+      expect(extractFileKeyFromUrl('', bucketName, baseUrl)).toBe(null);
+    });
+
+    test('handles custom baseUrl', () => {
+      const customBaseUrl = 'https://cdn.example.com/my-bucket';
+      const url = 'https://cdn.example.com/my-bucket/custom/path/file.jpg';
+      expect(extractFileKeyFromUrl(url, bucketName, customBaseUrl)).toBe('custom/path/file.jpg');
+    });
+
+    test('handles file at root of bucket', () => {
+      const url = 'https://storage.googleapis.com/my-bucket/file.jpg';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe('file.jpg');
+    });
+
+    test('strips query parameters from already-signed URLs', () => {
+      const url =
+        'https://storage.googleapis.com/my-bucket/path/to/file.jpg?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Signature=abc123';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe('path/to/file.jpg');
+    });
+
+    test('strips query parameters from storage.cloud.google.com URLs', () => {
+      const url =
+        'https://storage.cloud.google.com/my-bucket/path/to/file.jpg?X-Goog-Algorithm=GOOG4-RSA-SHA256';
+      expect(extractFileKeyFromUrl(url, bucketName, baseUrl)).toBe('path/to/file.jpg');
     });
   });
 });
